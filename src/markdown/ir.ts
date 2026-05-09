@@ -208,7 +208,13 @@ function closeStyle(state: RenderState, style: MarkdownStyle) {
     if (target.openStyles[i]?.style === style) {
       const start = target.openStyles[i].start;
       target.openStyles.splice(i, 1);
-      const end = target.text.length;
+      // Trim trailing newlines from the end position so paragraph separators
+      // and line breaks don't end up inside style spans (e.g. blockquote).
+      // Fixes openclaw/openclaw#79646
+      let end = target.text.length;
+      while (end > start && target.text[end - 1] === "\n") {
+        end -= 1;
+      }
       if (end > start) {
         target.styles.push({ start, end, style });
       }
