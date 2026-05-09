@@ -46,7 +46,24 @@ export class IMessageRpcClient {
   private closedResolve: (() => void) | null = null;
   private child: ChildProcessWithoutNullStreams | null = null;
   private reader: Interface | null = null;
-  private nextId = 1;
+  // Known benign Apple framework stderr lines that should not be logged as ERROR.
+  // These come from AddressBook and other Apple frameworks linked into the imsg process,
+  // not from imsg's own code. See: https://github.com/openclaw/openclaw/issues/79610
+  private readonly BENIGN_APPLE_STDERR: RegExp[] = [
+    // AddressBook periodic reconciliation of deleted groups
+    /Could not fetch group for change type \d+ with identifier [0-9A-F-]+:ABGroup/,
+    // AddressBook reconciliation for other change types
+    /Could not fetch \w+ for change type \d+ with identifier [0-9A-F-]+:AB\w+/,
+    // CoreData lightweight migration notices
+    /CoreData:.*migration/,
+    // Common AddressBook framework noise
+    /ABGroup/,
+    /ABRecord/,
+  ];
+
+  private isBenignAppleStderr(line: string): boolean {
+    return this.BENIGN_APPLE_STDERR.some((re) => re.test(line));
+  }
 
   constructor(opts: IMessageRpcClientOptions = {}) {
     this.cliPath = opts.cliPath?.trim() || "imsg";
@@ -83,10 +100,15 @@ export class IMessageRpcClient {
     child.stderr?.on("data", (chunk) => {
       const lines = chunk.toString().split(/\r?\n/);
       for (const line of lines) {
-        if (!line.trim()) {
+        const trimmed = line.trim();
+        if (!trimmed) {
           continue;
         }
-        this.runtime?.error?.(`imsg rpc: ${line.trim()}`);
+        if (this.isBenignAppleStderr(trimmed)) {
+          this.runtime?.debug?.(`imsg rpc: ${trimmed}`);
+          continue;
+        }
+        this.runtime?.error?.(`imsg rpc: ${trimmed}`);
       }
     });
 
